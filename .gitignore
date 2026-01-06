@@ -15,7 +15,7 @@ env/
 ENV/
 .venv
 
-# Credentials & Tokens (IMPORTANT - DO NOT COMMIT)
+# Credentials & Tokens
 credentials.json
 token.json
 *.json
