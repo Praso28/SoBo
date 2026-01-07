@@ -9,10 +9,18 @@ from PIL import Image, ImageDraw, ImageFont, ImageStat
 import time
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
+import numpy as np
+from PIL import Image
+from moviepy.video.io.VideoFileClip import VideoFileClip
+from moviepy.video.VideoClip import ImageClip
+from moviepy.video.compositing.CompositeVideoClip import CompositeVideoClip
+from moviepy.audio.io.AudioFileClip import AudioFileClip
 import os
 from logger import log
 from textwrap import wrap
 import uuid
+import warnings
+
 SCOPES = ['https://www.googleapis.com/auth/youtube.upload']
 
 def get_average_brightness(video_path, job_id):
@@ -36,74 +44,57 @@ def get_average_brightness(video_path, job_id):
         return None
 
 
-def create_quote_image(quote, author, output_path, font_path, bg_brightness, job_id):
+def create_quote_image(quote, author, output_path, font_path, bg_brightness,job_id):
+    img = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))  # MUST be RGBA
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.truetype(font_path, 70)
+
+    text_color = (255, 255, 255, 255) if bg_brightness < 128 else (0, 0, 0, 255)
+
+    wrapped_text = "\n".join(wrap(f'"{quote}"\n\n— {author}', width=25))
+    draw.multiline_text(
+        (540, 960),
+        wrapped_text,
+        font=font,
+        fill=text_color,
+        anchor="mm",
+        align="center"
+    )
+
+    # IMPORTANT: preserve alpha
+    img.save(output_path, format="PNG")
+
+def overlay_text_on_video(video_path, image_path, audio_path, output_path, bg_brightness, job_id):
     try:
-        img = Image.new('RGBA', (1080, 1920), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(img)
-        font = ImageFont.truetype(font_path, 70)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
 
-        text_color = "white" if bg_brightness < 128 else "black"
-        log("RENDER", f"Text color={text_color}", job_id)
+            with VideoFileClip(video_path).subclipped(0, 15) as video:
+                video = video.resized((1080, 1920))
 
-        wrapped_text = "\n".join(
-            wrap(f'"{quote}"\n\n- {author}', width=25)
-        )
+                quote_image = ImageClip(image_path).with_duration(video.duration)
 
-        draw.text((100, 700), wrapped_text, fill=(255,255,255) if text_color=="white" else (0,0,0), font=font)
-        img.save(output_path, 'PNG')
+                position = choose_text_position(bg_brightness)
+                final_video = CompositeVideoClip(
+                    [video, quote_image.with_position(position)]
+                )
 
-        log("RENDER", f"Quote image saved: {output_path}", job_id)
+                audio = AudioFileClip(audio_path).subclipped(0, video.duration)
+                final_video = final_video.with_audio(audio)
 
-    except Exception as e:
-        log("ERROR", f"Quote image creation failed: {e}", job_id)
-        raise
+                final_video.write_videofile(
+                    output_path,
+                    codec="libx264",
+                    fps=24,
+                    logger=None  # disables MoviePy progress spam
+                )
 
-
-import numpy as np
-from PIL import Image
-
-def overlay_text_on_video(video_path, image_path, audio_path, output_path, job_id):
-    try:
-        with VideoFileClip(video_path) as raw:
-            duration = min(15, raw.duration)
-            video = raw.subclipped(0, duration)
-
-            log("RENDER", f"BG duration={duration:.2f}s", job_id)
-
-            video = video.resized((1080, 1920))
-
-            # 🔑 FINAL FIX: load image ONCE, freeze as array
-            img = Image.open(image_path).convert("RGB")
-            img_array = np.array(img)
-
-            quote_image = (
-                ImageClip(img_array)
-                .with_duration(duration)
-            )
-
-            final_video = CompositeVideoClip(
-                [video, quote_image.with_position("center")],
-                size=video.size
-            )
-
-            audio = AudioFileClip(audio_path).subclipped(0, duration)
-            final_video = final_video.with_audio(audio)
-
-            log("RENDER", "Encoding video…", job_id)
-
-            final_video.write_videofile(
-                output_path,
-                codec="libx264",
-                fps=24,
-                audio_codec="aac",
-                logger=None
-            )
-
-            log("RENDER", f"Video written: {output_path}", job_id)
+        log("RENDER", f"Video written: {output_path}", job_id)
 
     except Exception as e:
         log("ERROR", f"Video render failed: {e}", job_id)
         raise
+
 
 def read_quotes(quotes_folder):
     quotes = []
@@ -114,6 +105,14 @@ def read_quotes(quotes_folder):
                 author = file.readline().strip()
                 quotes.append((quote, author))
     return quotes
+
+def choose_text_position(brightness):
+    if brightness < 90:
+        return ("center", "top")
+    elif brightness < 160:
+        return ("center", "center")
+    else:
+        return ("center", "bottom")
 
 def upload_video_to_youtube(video_path, title, description, creds, job_id):
     try:
@@ -236,6 +235,7 @@ def main():
                 quote_image_path,
                 audio_path,
                 output_video_path,
+                bg_brightness,
                 job_id
             )
 
