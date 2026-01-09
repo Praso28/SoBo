@@ -37,6 +37,9 @@ output/
 output_videos/
 UsedAudio/
 bg_videos/
+quotes/
+DAY 1/
+DAY*/
 
 # Logs
 *.log
