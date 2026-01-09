@@ -18,7 +18,7 @@ ENV/
 # Credentials & Tokens
 credentials.json
 token.json
-*.json
+identity/store/*.json
 
 # IDE
 .vscode/
@@ -37,8 +37,6 @@ output/
 output_videos/
 UsedAudio/
 bg_videos/
-DAY 1/
-quotes/
 
 # Logs
 *.log
@@ -48,14 +46,23 @@ logs/
 *.tmp
 temp/
 tmp/
+*TEMP_MPY*
 
-# Audio and Video files
-*.mp3
-*.mp4
-*.avi
-*.mkv
-*.wav
+# Test outputs
+output_*.json
+test_*.json
 
-# Font files
-*.ttf
-*.otf
+# Audio and Video files (in root only, keep example assets)
+/*.mp3
+/*.mp4
+/*.avi
+/*.mkv
+/*.wav
+
+# Font files (exclude custom fonts in root)
+/*.ttf
+/*.otf
+
+# Database
+*.db
+*.sqlite
