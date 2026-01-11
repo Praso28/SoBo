@@ -10,6 +10,7 @@ Architecture Position: Layer 2 (Agent) - thinking, not executing
 """
 
 from core.agent import Agent
+from core.schemas import Content, Plan, ContentType, PlatformType, VisualStyle
 from logger import logger
 import os
 from typing import Optional
@@ -82,7 +83,7 @@ class CreatorAgent(Agent):
         else:
             return 'template'
     
-    def act(self, context):
+    def act(self, context) -> Content:
         """
         Generate content based on plan and context
         
@@ -90,46 +91,83 @@ class CreatorAgent(Agent):
             context: RunContext with plan, quote, style, platform
         
         Returns:
-            dict: Content with title, text/script, format, metadata
+            Content: Typed content object ready for rendering
         """
         style = context.data.get("style", "minimal")
         quote = context.data.get("quote")
-        plan = context.data.get("plan", {})
-        platform = context.data.get("platform", "youtube")
+        plan: Optional[Plan] = context.data.get("plan")
+        platform_str = context.data.get("platform", "youtube")
+        
+        # Convert to enum
+        try:
+            platform = PlatformType(platform_str)
+        except ValueError:
+            logger.warning(f"Unknown platform {platform_str}, defaulting to youtube")
+            platform = PlatformType.YOUTUBE
+        
+        try:
+            visual_style = VisualStyle(style)
+        except ValueError:
+            logger.warning(f"Unknown style {style}, defaulting to minimal")
+            visual_style = VisualStyle.MINIMAL
         
         logger.info(f"CreatorAgent generating content", extra={
             'run_id': context.run_id,
             'provider': self.llm_provider,
-            'platform': platform
+            'platform': platform.value
         })
         
         # Generate script/content
         if self.llm_provider == 'openai':
-            script = self._generate_with_openai(quote, style, platform, context)
+            script = self._generate_with_openai(quote, style, platform.value, context)
         elif self.llm_provider == 'anthropic':
-            script = self._generate_with_anthropic(quote, style, platform, context)
+            script = self._generate_with_anthropic(quote, style, platform.value, context)
         else:
-            script = self._generate_with_template(quote, style, platform, context)
+            script = self._generate_with_template(quote, style, platform.value, context)
         
-        # Build content object
-        content = {
-            "title": self._generate_title(quote, script),
-            "text": script,
-            "script": script,
-            "visual_style": style,
-            "format": plan.get("content_type", "short_video"),
-            "platform": platform,
-            "quote": quote,
-            "generated_by": self.llm_provider  # STRATEGIC: Tracks content origin for A/B testing
-        }
+        # Extract author and quote text
+        author = None
+        quote_text = None
+        if quote:
+            author = quote.get("author")
+            quote_text = quote.get("text")
+        
+        # Build typed content object
+        content = Content(
+            title=self._generate_title(quote, script),
+            text=script,
+            platform=platform,
+            content_type=plan.content_type if plan else ContentType.QUOTE_VIDEO,
+            quote=quote_text,
+            author=author,
+            visual_style=visual_style,
+            tags=self._generate_tags(platform, style),
+            metadata={
+                "generated_by": self.llm_provider,
+                "script": script  # Keep for backward compatibility
+            }
+        )
         
         logger.info("Content generated", extra={
             'run_id': context.run_id,
-            'title': content['title'],
+            'title': content.title,
             'generator': self.llm_provider
         })
         
         return content
+    
+    def _generate_tags(self, platform: PlatformType, style: str) -> list[str]:
+        """Generate platform-appropriate tags"""
+        base_tags = ["motivation", "wisdom", "quotes"]
+        
+        if platform == PlatformType.YOUTUBE:
+            return base_tags + ["shorts"]
+        elif platform == PlatformType.INSTAGRAM:
+            return base_tags + ["inspiration", "reels"]
+        elif platform == PlatformType.LINKEDIN:
+            return ["leadership", "growth", "wisdom"]
+        else:
+            return base_tags
     
     def _generate_with_openai(self, quote: dict, style: str, 
                              platform: str, context) -> str:

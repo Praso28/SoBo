@@ -21,6 +21,9 @@ from enum import Enum
 import os
 from logger import logger
 
+# Import typed schemas
+from core.schemas import Plan, Content, PublishResult
+
 
 class ApprovalStatus(Enum):
     """Approval decision states"""
@@ -28,6 +31,20 @@ class ApprovalStatus(Enum):
     APPROVED = "approved"
     REJECTED = "rejected"
     EXPIRED = "expired"
+
+
+@dataclass(frozen=True)
+class ApprovalDecision:
+    """
+    Typed approval decision - returned from approval gates
+    
+    This is a first-class agent output, not a side-effect.
+    """
+    approved: bool
+    reviewer: str  # 'CLI_USER', 'API_USER', 'AUTO', etc.
+    timestamp: datetime
+    notes: Optional[str] = None
+    approval_id: Optional[int] = None
 
 
 @dataclass
@@ -277,37 +294,278 @@ def get_storage() -> ApprovalStorage:
     return _storage
 
 
-def generate_preview(content: Dict[str, Any], content_type: str) -> str:
+def generate_preview_plan(plan: Plan) -> str:
+    """Generate preview for Plan object"""
+    return f"""
+PLAN PREVIEW
+Platform: {plan.platform.value}
+Content Type: {plan.content_type.value}
+Should Post: {plan.should_post}
+Reason: {plan.reason or 'N/A'}
+Constraints: {plan.constraints}
+    """.strip()
+
+
+def generate_preview_content(content: Content) -> str:
+    """Generate preview for Content object"""
+    preview_text = content.text[:200] + '...' if len(content.text) > 200 else content.text
+    return f"""
+CONTENT PREVIEW
+Title: {content.title}
+Platform: {content.platform.value}
+Content Type: {content.content_type.value}
+Visual Style: {content.visual_style.value}
+
+Text Preview:
+{preview_text}
+
+Tags: {', '.join(content.tags)}
+Video Path: {content.video_path or 'N/A'}
+Duration: {content.duration or 'N/A'}s
+    """.strip()
+
+
+def generate_preview(content: Any, content_type: str) -> str:
     """
-    Generate human-readable preview of content for approval UI
+    Generate human-readable preview of typed content for approval UI
     
     Args:
-        content: Full content dictionary from agent
+        content: Typed object (Plan, Content, or dict for legacy)
         content_type: 'plan', 'content', or 'publish'
     
     Returns:
         str: Formatted preview text
     """
+    # Handle typed objects
+    if isinstance(content, Plan):
+        return generate_preview_plan(content)
+    elif isinstance(content, Content):
+        return generate_preview_content(content)
+    
+    # Legacy dict handling
     if content_type == 'plan':
         return f"""
 PLAN PREVIEW
 Platform: {content.get('platform', 'unknown')}
 Content Type: {content.get('content_type', 'unknown')}
-Topic: {content.get('topic', 'N/A')}
-Estimated Duration: {content.get('duration', 'N/A')}
+Should Post: {content.get('should_post', False)}
+Reason: {content.get('reason', 'N/A')}
         """.strip()
     
-    elif content_type == 'content':
-        script = content.get('script', '')
-        preview_text = script[:200] + '...' if len(script) > 200 else script
+    if content_type == 'content':
+        preview_text = content.get('text', '')[:200]
+        if len(content.get('text', '')) > 200:
+            preview_text += '...'
         return f"""
 CONTENT PREVIEW
 Title: {content.get('title', 'Untitled')}
-Script: {preview_text}
-Media: {content.get('media_path', 'N/A')}
+Platform: {content.get('platform', 'unknown')}
+
+Text Preview:
+{preview_text}
+
+Tags: {', '.join(content.get('tags', []))}
         """.strip()
     
-    elif content_type == 'publish':
+    if content_type == 'publish':
+        return f"""
+PUBLISH PREVIEW
+Platform: {content.get('platform', 'unknown')}
+Title: {content.get('title', 'Untitled')}
+Visibility: {content.get('privacy', 'public')}
+Scheduled: {content.get('publish_time', 'immediate')}
+        """.strip()
+    
+    return json.dumps(content, indent=2)[:300]
+
+
+def request_approval_plan(plan: Plan, run_id: str, mode: str = 'interactive') -> ApprovalDecision:
+    """
+    Approval gate for Plan objects
+    
+    Args:
+        plan: Typed Plan object from PlannerAgent
+        run_id: Unique run identifier
+        mode: 'interactive' or 'api'
+    
+    Returns:
+        ApprovalDecision: Typed approval result
+    """
+    return _request_approval_typed(plan, 'plan', run_id, mode)
+
+
+def request_approval_content(content: Content, run_id: str, mode: str = 'interactive') -> ApprovalDecision:
+    """
+    Approval gate for Content objects
+    
+    Args:
+        content: Typed Content object from CreatorAgent
+        run_id: Unique run identifier
+        mode: 'interactive' or 'api'
+    
+    Returns:
+        ApprovalDecision: Typed approval result
+    """
+    return _request_approval_typed(content, 'content', run_id, mode)
+
+
+def _request_approval_typed(
+    content: Any,  # Plan or Content
+    content_type: str,
+    run_id: str,
+    mode: str = 'interactive',
+    timeout_minutes: int = 60
+) -> ApprovalDecision:
+    """
+    Core approval function for typed objects
+    
+    Args:
+        content: Typed object (Plan or Content)
+        content_type: Type identifier for logging
+        run_id: Unique run identifier
+        mode: 'interactive' or 'api'
+        timeout_minutes: Approval expiry time
+    
+    Returns:
+        ApprovalDecision: Typed decision object
+    """
+    storage = get_storage()
+    storage.cleanup_expired()
+    
+    # Generate preview from typed object
+    preview = generate_preview(content, content_type)
+    
+    # Convert to dict for storage (temporary until we add JSON serialization)
+    if isinstance(content, Plan):
+        content_dict = {
+            'should_post': content.should_post,
+            'content_type': content.content_type.value,
+            'platform': content.platform.value,
+            'reason': content.reason,
+            'constraints': content.constraints
+        }
+    elif isinstance(content, Content):
+        content_dict = {
+            'title': content.title,
+            'text': content.text,
+            'platform': content.platform.value,
+            'content_type': content.content_type.value,
+            'visual_style': content.visual_style.value,
+            'tags': content.tags,
+            'video_path': content.video_path
+        }
+    else:
+        content_dict = {}
+    
+    # Create approval record
+    record = ApprovalRecord(
+        id=None,
+        run_id=run_id,
+        content_type=content_type,
+        content_preview=preview,
+        full_content=content_dict,
+        status=ApprovalStatus.PENDING,
+        requested_at=datetime.utcnow(),
+        responded_at=None,
+        approver=None,
+        notes=None,
+        expires_at=datetime.utcnow() + timedelta(minutes=timeout_minutes) if timeout_minutes > 0 else None
+    )
+    
+    record_id = storage.save(record)
+    
+    logger.info(f"Approval requested for {content_type}", extra={
+        'run_id': run_id,
+        'approval_id': record_id,
+        'mode': mode
+    })
+    
+    if mode == 'interactive':
+        # CLI-based approval
+        print("\n" + "="*60)
+        print(f"APPROVAL REQUIRED (ID: {record_id})")
+        print("="*60)
+        print(preview)
+        print("\n" + "-"*60)
+        
+        while True:
+            response = input("\nApprove? [y/n/v(iew full)]: ").lower().strip()
+            
+            if response == 'v':
+                print("\n" + json.dumps(content_dict, indent=2))
+                continue
+            elif response == 'y':
+                storage.update_status(record_id, ApprovalStatus.APPROVED, 'CLI_USER', 'Approved via interactive prompt')
+                print("[APPROVED] Proceeding to execution")
+                logger.info(f"Approval {record_id} granted", extra={'run_id': run_id})
+                
+                return ApprovalDecision(
+                    approved=True,
+                    reviewer='CLI_USER',
+                    timestamp=datetime.utcnow(),
+                    notes='Approved via interactive prompt',
+                    approval_id=record_id
+                )
+            elif response == 'n':
+                notes = input("Rejection reason (optional): ").strip()
+                storage.update_status(record_id, ApprovalStatus.REJECTED, 'CLI_USER', notes or 'Rejected via interactive prompt')
+                print("[REJECTED] Execution cancelled")
+                logger.warning(f"Approval {record_id} rejected", extra={'run_id': run_id, 'reason': notes})
+                
+                return ApprovalDecision(
+                    approved=False,
+                    reviewer='CLI_USER',
+                    timestamp=datetime.utcnow(),
+                    notes=notes or 'Rejected via interactive prompt',
+                    approval_id=record_id
+                )
+            else:
+                print("Invalid input. Please enter 'y', 'n', or 'v'")
+    
+    elif mode == 'api':
+        print(f"\n⏳ Approval pending (ID: {record_id}). Check approval dashboard.")
+        print(f"Expires in {timeout_minutes} minutes")
+        logger.info(f"Approval {record_id} waiting for external decision")
+        
+        return ApprovalDecision(
+            approved=False,
+            reviewer='API_PENDING',
+            timestamp=datetime.utcnow(),
+            notes=f'Awaiting external approval (expires in {timeout_minutes}min)',
+            approval_id=record_id
+        )
+    
+    else:
+        raise ValueError(f"Invalid approval mode: {mode}")
+
+
+def require_approval(
+    content: Dict[str, Any],
+    content_type: str,
+    run_id: str,
+    mode: str = 'interactive',
+    timeout_minutes: int = 60
+) -> bool:
+    """
+    LEGACY approval function - supports dict-based calls
+    
+    DEPRECATED: Use request_approval_plan() or request_approval_content() instead
+    
+    This function exists for backward compatibility with orchestrator.
+    It will be removed in Phase 5 when orchestrator is fully typed.
+    
+    Args:
+        content: Full content dict from agent (plan/content/publish data)
+        content_type: Type of content ('plan', 'content', 'publish')
+        run_id: Unique run identifier for audit trail
+        mode: 'interactive' (CLI prompt) or 'api' (external approval needed)
+        timeout_minutes: How long approval is valid before expiring
+    
+    Returns:
+        bool: True if approved, False if rejected/expir
+        """.strip()
+    
+    if content_type == 'publish':
         return f"""
 PUBLISH PREVIEW
 Platform: {content.get('platform', 'unknown')}
@@ -327,6 +585,13 @@ def require_approval(
     timeout_minutes: int = 60
 ) -> bool:
     """
+    LEGACY approval function - supports dict-based calls
+    
+    DEPRECATED: Use request_approval_plan() or request_approval_content() instead
+    
+    This function exists for backward compatibility with orchestrator.
+    It will be removed in Phase 5 when orchestrator is fully typed.
+    
     Primary approval function - the gate between agents and executors
     
     This is THE critical function that enforces human-in-the-loop control.

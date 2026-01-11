@@ -1,31 +1,74 @@
 # Multi-Platform Content Publishing System
 
-A production-grade agentic system for creating and publishing social media content across YouTube, Instagram, and LinkedIn with mandatory approval gates, PostgreSQL audit trails, and video rendering capabilities.
+A **production-grade agentic system** for creating and publishing social media content with typed contracts, approval gates, and video rendering capabilities.
+
+**Status:** ✅ Phase 1 Complete - Typed Contracts | 🔄 Phase 2 Next - Renderer Modularization
+
+## Quick Start
+
+```bash
+# Dry-run (safe testing)
+python main.py --dry-run --quote-file quotes/1.txt --no-approval
+
+# Manual mode with approval
+python main.py --ask-approval
+
+# Platform-specific
+python main.py --platform youtube --quote-file quotes/2.txt
+```
 
 ## Architecture
 
-### 4-Layer Design
+### Typed Agentic Pipeline
 
 ```
-Command Layer    -> User intent (CLI, API)
-Agent Layer      -> Planning, content creation, rendering, publishing
-Approval Layer   -> Human oversight with PostgreSQL audit trail
-Executor Layer   -> Platform APIs (YouTube, Instagram, LinkedIn)
+Command → Plan → Create → Render → Approve → Publish → Observe
+```
+
+**Full flow with typed contracts:**
+```
+CLI → PlannerAgent → CreatorAgent → RendererAgent → Approval → PublisherAgent → Executor → ObserverAgent
+     [Plan]         [Content]      [RenderResult]            [PublishResult]            [Observation]
+```
+
+### 6-Layer Design
+
+```
+Layer 0: Type System      -> core/schemas.py (dataclasses, enums)
+Layer 1: Context/Command  -> Run context, intent layer
+Layer 2: Agents           -> Intelligence (Plan, Create, Render, Publish, Observe)
+Layer 3: Orchestrator     -> Pipeline coordination with approval gates
+Layer 4: Executors        -> Platform APIs (YouTube, Instagram, LinkedIn)
+Layer 5: Identity         -> Credential management
 ```
 
 **Design Principles:**
-- Agents propose actions but never execute
+- **Typed contracts** between all agents (no dict chaos)
+- Agents propose actions but never execute side effects
 - Executors perform side effects but never decide
 - Approval gates enforce human oversight
-- All decisions are permanently auditable
+- Immutable where possible (frozen dataclasses)
+- Full audit trail in PipelineResult
+
+## Key Features
+
+**Type-Safe Architecture:** All agent communication uses dataclasses with validation  
+**YouTube Publishing:** Working executor with OAuth2  
+**Video Rendering:** MoviePy-based pipeline (text → video)  
+**Approval Gates:** Human-in-the-loop at every stage  
+**Dry-Run Mode:** Test without side effects  
+**Run Tracking:** Unique run_id for every execution  
+**Instagram/LinkedIn:** Executors scaffolded, ready for implementation  
+**Memory Layer:** Planned (Phase 3) - persistent learning  
+**Analytics:** Planned (Phase 7) - performance tracking
 
 ## Installation
 
 ### Prerequisites
 
-- Python 3.9 or higher
-- PostgreSQL 12 or higher
-- Platform API credentials (YouTube, Instagram, LinkedIn)
+- Python 3.9+
+- MoviePy (for video rendering)
+- Platform credentials (YouTube OAuth2)
 
 ### Setup
 
@@ -33,12 +76,8 @@ Executor Layer   -> Platform APIs (YouTube, Instagram, LinkedIn)
 # Install dependencies
 pip install -r requirements.txt
 
-# Configure environment
-cp .env.example .env
-# Edit .env with your database and API credentials
-
-# Initialize database
-python db_setup.py --password YOUR_PG_PASSWORD
+# Configure credentials
+python auth.py  # YouTube OAuth2 flow
 ```
 
 ## Usage

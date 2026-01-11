@@ -50,6 +50,7 @@ logs/
 temp/
 tmp/
 *TEMP_MPY*
+docs/
 
 # Test outputs
 output_*.json

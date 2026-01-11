@@ -7,6 +7,18 @@ Supports three operational modes:
 3. Delegated: python main.py --delegate "topic" (future)
 
 Architecture: Command → Agent → Approval → Executor
+
+PHASE 1 COMPLETE: Typed Contracts
+All agents now use dataclasses from core/schemas.py:
+- PlannerAgent returns Plan
+- CreatorAgent returns Content
+- RendererAgent returns RenderResult
+- PublisherAgent returns PublishResult
+- ObserverAgent returns Observation
+- Orchestrator returns PipelineResult
+
+This eliminates dict chaos and enables type-safe refactoring.
+See: ARCHITECTURE.md, ROADMAP.md for details.
 """
 
 import argparse
@@ -16,6 +28,7 @@ from pathlib import Path
 from core.command import Command
 from core.orchestrator import Orchestrator
 from core.context import RunContext
+from core.schemas import PipelineResult, ExecutionStatus
 from logger import logger
 
 
@@ -255,7 +268,7 @@ def main():
         
         # Execute through orchestrator
         orchestrator = Orchestrator()
-        result = orchestrator.run(
+        result: PipelineResult = orchestrator.run(
             initial_data=command.context,
             approval_required=command.constraints.get('approval_required', True),
             dry_run=command.constraints.get('dry_run', False)
@@ -265,19 +278,42 @@ def main():
         print("\n" + "="*60)
         print("EXECUTION RESULT")
         print("="*60)
-        print(json.dumps(result, indent=2, default=str))
+        
+        # Convert to dict for display
+        result_dict = result.to_dict()
+        print(json.dumps(result_dict, indent=2, default=str))
+        
+        print("="*60)
+        
+        # Display summary
+        print("\nSUMMARY:")
+        print(f"  Run ID: {result.run_id}")
+        print(f"  Status: {result.status.value}")
+        if result.publish_result and result.publish_result.post_url:
+            print(f"  URL: {result.publish_result.post_url}")
+        if result.failed_stage:
+            print(f"  Failed at: {result.failed_stage}")
+            print(f"  Error: {result.error}")
         print("="*60)
         
         # Save to file if requested
         if args.output_json:
             output_path = Path(args.output_json)
-            output_path.write_text(json.dumps(result, indent=2, default=str))
+            output_path.write_text(json.dumps(result_dict, indent=2, default=str))
             print(f"\nResult saved to: {args.output_json}")
         
         logger.info("Execution completed", extra={
             'run_id': command.run_id,
-            'status': result.get('status', 'unknown')
+            'status': result.status.value
         })
+        
+        # Exit with appropriate code
+        if result.status == ExecutionStatus.SUCCESS:
+            sys.exit(0)
+        elif result.status in [ExecutionStatus.SIMULATED, ExecutionStatus.REJECTED]:
+            sys.exit(0)  # Not an error
+        else:
+            sys.exit(1)  # Failed
         
     except KeyboardInterrupt:
         print("\n\nInterrupted by user")

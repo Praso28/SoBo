@@ -11,6 +11,7 @@ Extracted from: legacy/script.py
 """
 
 from core.agent import Agent
+from core.schemas import Content, RenderResult, RenderSpec
 from logger import logger
 from moviepy import VideoFileClip, ImageClip, CompositeVideoClip, AudioFileClip
 from PIL import Image, ImageDraw, ImageFont, ImageStat
@@ -19,6 +20,7 @@ import os
 import warnings
 from pathlib import Path
 from typing import Optional
+import time
 
 
 class RendererAgent(Agent):
@@ -71,42 +73,48 @@ class RendererAgent(Agent):
         if not self.audio_path.exists():
             logger.warning(f"Audio file not found: {self.audio_path}")
     
-    def act(self, context):
+    def act(self, context) -> RenderResult:
         """
         Render video from content
         
         Args:
-            context: RunContext with content and run_id
+            context: RunContext with Content object
         
         Returns:
-            dict: Rendering result with video_path
+            RenderResult: Typed render result with video_path
         """
-        content = context.data.get("content")
+        content: Content = context.data.get("content")
         run_id = context.run_id
         
         if not content:
             raise ValueError("No content to render")
         
-        quote = content.get("quote")
-        platform = content.get("platform", "youtube")
-        style = content.get("visual_style", "minimal")
+        if not isinstance(content, Content):
+            raise TypeError(f"Expected Content object, got {type(content)}")
+        
+        quote_dict = {
+            "text": content.quote or content.text,
+            "author": content.author or "Unknown"
+        }
         
         logger.info("RendererAgent starting video generation", extra={
             'run_id': run_id,
-            'platform': platform,
-            'style': style
+            'platform': content.platform.value,
+            'style': content.visual_style.value
         })
+        
+        start_time = time.time()
         
         try:
             # Select background video
-            bg_video_path = self._select_background_video(style, run_id)
+            bg_video_path = self._select_background_video(content.visual_style.value, run_id)
             
             # Calculate brightness for text contrast
             brightness = self._calculate_brightness(bg_video_path, run_id)
             
             # Generate quote image overlay
             quote_image_path = self._create_quote_image(
-                quote, 
+                quote_dict, 
                 brightness, 
                 run_id
             )
@@ -119,19 +127,31 @@ class RendererAgent(Agent):
                 run_id
             )
             
+            # Get file size
+            file_size_mb = os.path.getsize(output_video_path) / (1024 * 1024)
+            
+            render_time = time.time() - start_time
+            
             logger.info("Video rendering complete", extra={
                 'run_id': run_id,
-                'output_path': str(output_video_path)
+                'output_path': str(output_video_path),
+                'render_time': f"{render_time:.2f}s"
             })
             
-            return {
-                "video_path": str(output_video_path),
-                "duration": 15,  # Fixed duration for shorts
-                "resolution": "1080x1920",  # Vertical format
-                "background_video": str(bg_video_path),
-                "rendering_engine": "moviepy",
-                "run_id": run_id
-            }
+            return RenderResult(
+                video_path=str(output_video_path),
+                duration=15.0,  # Fixed duration for shorts
+                resolution=(1080, 1920),  # width x height (vertical)
+                file_size_mb=file_size_mb,
+                has_audio=self.audio_path.exists(),
+                average_brightness=brightness,
+                render_time_seconds=render_time,
+                background_video_used=str(bg_video_path),
+                metadata={
+                    "rendering_engine": "moviepy",
+                    "run_id": run_id
+                }
+            )
             
         except Exception as e:
             logger.error(f"Video rendering failed: {e}", extra={'run_id': run_id}, exc_info=True)

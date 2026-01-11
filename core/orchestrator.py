@@ -9,12 +9,14 @@ Architecture: Command → Agent (Plan/Create) → Approval → Agent (Publish) �
 
 from core.context import RunContext
 from core.approval import require_approval
+from core.schemas import Plan, Content, RenderResult, PublishResult, PipelineResult, ExecutionStatus, AutonomyLevel
 from agents.planner import PlannerAgent
 from agents.creator import CreatorAgent
 from agents.renderer import RendererAgent
 from agents.publisher import PublisherAgent
 from agents.observer import ObserverAgent
 from logger import logger
+from datetime import datetime
 
 
 class Orchestrator:
@@ -37,7 +39,7 @@ class Orchestrator:
         self.publisher = PublisherAgent()
         self.observer = ObserverAgent()
     
-    def run(self, initial_data: dict, approval_required: bool = True, dry_run: bool = False) -> dict:
+    def run(self, initial_data: dict, approval_required: bool = True, dry_run: bool = False) -> PipelineResult:
         """
         Execute full agent pipeline
         
@@ -47,144 +49,165 @@ class Orchestrator:
             dry_run: If True, simulate without side effects (stops before executor)
         
         Returns:
-            dict: Pipeline result with plan, content, publish, observation
+            PipelineResult: Typed pipeline result with full audit trail
         """
         # Create run context
         ctx = RunContext()
         ctx.data.update(initial_data)
         ctx.data['dry_run'] = dry_run
         
+        autonomy_level = AutonomyLevel.DRY_RUN if dry_run else AutonomyLevel.MANUAL_ALL
+        
         logger.info("Orchestrator starting", extra={'run_id': ctx.run_id})
+        
+        # Initialize result object
+        result = PipelineResult(
+            run_id=ctx.run_id,
+            status=ExecutionStatus.ABORTED,
+            dry_run=dry_run,
+            autonomy_level=autonomy_level
+        )
         
         # 1. PLAN STAGE
         logger.info("Stage 1: Planning", extra={'run_id': ctx.run_id})
-        plan = self.planner.act(ctx)
+        try:
+            plan: Plan = self.planner.act(ctx)
+            result.plan = plan
+        except Exception as e:
+            logger.error(f"Planning stage failed: {e}", extra={'run_id': ctx.run_id})
+            result.status = ExecutionStatus.FAILED
+            result.failed_stage = "plan"
+            result.error = str(e)
+            return result
         
-        if not plan["should_post"]:
+        if not plan.should_post:
             logger.info("Planner decided not to post", extra={
                 'run_id': ctx.run_id,
-                'reason': plan.get('reason')
+                'reason': plan.reason
             })
-            return {
-                "status": "aborted",
-                "reason": plan["reason"],
-                "run_id": ctx.run_id
-            }
+            result.status = ExecutionStatus.ABORTED
+            return result
         
         # Approval gate for plan (if enabled)
         if approval_required:
+            # Convert to dict for approval UI (temporary until we update approval module)
+            plan_dict = {
+                "should_post": plan.should_post,
+                "content_type": plan.content_type.value,
+                "platform": plan.platform.value,
+                "reason": plan.reason
+            }
+            
             approved = require_approval(
-                content=plan,
+                content=plan_dict,
                 content_type='plan',
                 run_id=ctx.run_id,
                 mode='interactive'
             )
             
             if not approved:
-                return {
-                    "status": "rejected",
-                    "stage": "plan",
-                    "plan": plan,
-                    "run_id": ctx.run_id
-                }
+                result.status = ExecutionStatus.REJECTED
+                result.failed_stage = "plan"
+                return result
         
         # 2. CREATE STAGE
         logger.info("Stage 2: Creating content", extra={'run_id': ctx.run_id})
         ctx.data["plan"] = plan
-        content = self.creator.act(ctx)
-        ctx.data["content"] = content
+        
+        try:
+            content: Content = self.creator.act(ctx)
+            result.content = content
+            ctx.data["content"] = content
+        except Exception as e:
+            logger.error(f"Creation stage failed: {e}", extra={'run_id': ctx.run_id})
+            result.status = ExecutionStatus.FAILED
+            result.failed_stage = "create"
+            result.error = str(e)
+            return result
         
         # Approval gate for content (if enabled)
         if approval_required:
+            # Convert to dict for approval UI
+            content_dict = {
+                "title": content.title,
+                "text": content.text,
+                "platform": content.platform.value,
+                "visual_style": content.visual_style.value
+            }
+            
             approved = require_approval(
-                content=content,
+                content=content_dict,
                 content_type='content',
                 run_id=ctx.run_id,
                 mode='interactive'
             )
             
             if not approved:
-                return {
-                    "status": "rejected",
-                    "stage": "content",
-                    "plan": plan,
-                    "content": content,
-                    "run_id": ctx.run_id
-                }
+                result.status = ExecutionStatus.REJECTED
+                result.failed_stage = "content"
+                return result
         
         # 3. RENDER STAGE (only if video rendering needed)
-        platform = ctx.data.get('platform', 'youtube')
-        requires_video = platform in ['youtube', 'instagram']  # LinkedIn supports text-only
+        requires_video = content.requires_video()
         
         if requires_video and not dry_run:
             logger.info("Stage 3: Rendering video", extra={'run_id': ctx.run_id})
             try:
-                render_result = self.renderer.act(ctx)
+                render_result: RenderResult = self.renderer.act(ctx)
+                result.render_result = render_result
+                
                 # Inject video_path into content for publisher
-                content["video_path"] = render_result["video_path"]
-                content["duration"] = render_result.get("duration", 15)
+                content.video_path = render_result.video_path
+                content.duration = render_result.duration
                 ctx.data["content"] = content
                 ctx.data["render_result"] = render_result
                 
                 logger.info("Video rendering complete", extra={
                     'run_id': ctx.run_id,
-                    'video_path': render_result["video_path"]
+                    'video_path': render_result.video_path
                 })
             except Exception as e:
                 logger.error(f"Video rendering failed: {e}", extra={'run_id': ctx.run_id})
-                return {
-                    "status": "failed",
-                    "stage": "render",
-                    "error": f"Video rendering failed: {str(e)}",
-                    "plan": plan,
-                    "content": content,
-                    "run_id": ctx.run_id
-                }
+                result.status = ExecutionStatus.FAILED
+                result.failed_stage = "render"
+                result.error = f"Video rendering failed: {str(e)}"
+                return result
         elif dry_run:
             logger.info("Stage 3: Skipping video rendering (dry-run)", extra={'run_id': ctx.run_id})
-            content["video_path"] = None  # Explicit None for dry-run
+            content.video_path = None  # Explicit None for dry-run
         else:
             logger.info("Stage 3: Skipping video rendering (text-only platform)", extra={'run_id': ctx.run_id})
         
         # 4. PUBLISH STAGE (Agent coordinates with Executor)
         logger.info("Stage 4: Publishing", extra={'run_id': ctx.run_id})
         
-        # In dry-run mode, simulate publish without side effects
-        if dry_run:
-            logger.info("DRY-RUN: Skipping actual publish execution", extra={'run_id': ctx.run_id})
-            publish_result = {
-                "status": "simulated",
-                "platform": ctx.data.get('platform', 'unknown'),
-                "message": "Dry-run mode: no actual publish performed",
-                "content_title": content.get('title', 'N/A'),
-                "run_id": ctx.run_id
-            }
-        else:
-            publish_result = self.publisher.act(ctx)
-        
-        ctx.data["publish_result"] = publish_result
+        try:
+            publish_result: PublishResult = self.publisher.act(ctx)
+            result.publish_result = publish_result
+            ctx.data["publish_result"] = publish_result
+            
+            # Set overall status based on publish result
+            result.status = publish_result.status
+            
+        except Exception as e:
+            logger.error(f"Publishing stage failed: {e}", extra={'run_id': ctx.run_id})
+            result.status = ExecutionStatus.FAILED
+            result.failed_stage = "publish"
+            result.error = str(e)
+            return result
         
         # 5. OBSERVE STAGE
         logger.info("Stage 5: Observing", extra={'run_id': ctx.run_id})
-        observation = self.observer.act(ctx)
+        try:
+            observation = self.observer.act(ctx)
+            result.observation = observation
+        except Exception as e:
+            logger.warning(f"Observation stage failed (non-critical): {e}", extra={'run_id': ctx.run_id})
+            # Observation failure is not critical, continue
         
         logger.info("Orchestrator completed", extra={
             'run_id': ctx.run_id,
-            'status': publish_result.get('status')
+            'status': result.status.value
         })
-        
-        # Build result with optional render stage
-        result = {
-            "status": "completed",
-            "plan": plan,
-            "content": content,
-            "publish": publish_result,
-            "observation": observation,
-            "run_id": ctx.run_id
-        }
-        
-        # Include render result if video was generated
-        if "render_result" in ctx.data:
-            result["render"] = ctx.data["render_result"]
         
         return result
