@@ -449,7 +449,6 @@ class LinkedInExecutor:
             TimeoutError: If processing exceeds max_wait
             Exception: If processing fails
         """
-        import time
         
         # Extract asset ID from URN (format: urn:li:digitalmediaAsset:C4D10ABCabc123)
         asset_id = asset_urn.split(':')[-1]

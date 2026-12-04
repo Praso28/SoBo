@@ -14,7 +14,7 @@ Phase 1: Updated to use typed schemas
 import pytest
 from pathlib import Path
 from core.context import RunContext
-from core.schemas import Plan, Content, RenderResult, ContentType, PlatformType, VisualStyle
+from core.schemas import Plan, Content, ContentType, PlatformType, VisualStyle
 from agents.planner import PlannerAgent
 from agents.creator import CreatorAgent
 from agents.renderer import RendererAgent

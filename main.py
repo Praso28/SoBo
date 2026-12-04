@@ -8,23 +8,16 @@ Supports three operational modes:
 
 Architecture: Command → Agent → Approval → Executor
 
-PHASE 1 COMPLETE: Typed Contracts
-All agents now use dataclasses from core/schemas.py:
-- PlannerAgent returns Plan
-- CreatorAgent returns Content
-- RendererAgent returns RenderResult
-- PublisherAgent returns PublishResult
-- ObserverAgent returns Observation
-- Orchestrator returns PipelineResult
-
-This eliminates dict chaos and enables type-safe refactoring.
-See: ARCHITECTURE.md, ROADMAP.md for details.
+All agents exchange typed dataclasses from core/schemas.py:
+Plan -> Content -> RenderResult -> PublishResult -> Observation,
+collected into a PipelineResult by the Orchestrator.
 """
 
 import argparse
 import sys
 import json
 from pathlib import Path
+from dotenv import load_dotenv
 from core.command import Command
 from core.orchestrator import Orchestrator
 from core.context import RunContext
@@ -50,9 +43,6 @@ Examples:
   
   # Use specific quote file
   python main.py --quote-file "quotes/1.txt"
-  
-  # Legacy script mode
-  python legacy/script.py
 
 Environment Variables:
   PG_HOST, PG_PORT, PG_DATABASE, PG_USER, PG_PASSWORD - PostgreSQL config
@@ -76,7 +66,7 @@ Environment Variables:
     parser.add_argument('--quote-file', type=str,
                        help='Path to quote file (e.g., quotes/1.txt)')
     parser.add_argument('--style', type=str, default='minimal',
-                       choices=['minimal', 'vibrant', 'elegant'],
+                       choices=['minimal', 'bold', 'elegant', 'dynamic'],
                        help='Visual style for content')
     
     # System configuration
@@ -148,6 +138,7 @@ def build_command_from_args(args) -> Command:
             "quote": quote,
             "style": args.style,
             "platform": args.platform,
+            "daily_limit": args.daily_limit,
             "posting_history": []  # TODO: Load from database
         }
     )
@@ -188,11 +179,12 @@ def interactive_mode():
     # Style selection
     print("\nSelect visual style:")
     print("  1. Minimal")
-    print("  2. Vibrant")
+    print("  2. Bold")
     print("  3. Elegant")
+    print("  4. Dynamic")
     style_choice = input("Choice [1]: ").strip() or "1"
     
-    style_map = {"1": "minimal", "2": "vibrant", "3": "elegant"}
+    style_map = {"1": "minimal", "2": "bold", "3": "elegant", "4": "dynamic"}
     style = style_map.get(style_choice, "minimal")
     
     # Approval confirmation
@@ -231,6 +223,7 @@ def interactive_mode():
             "quote": quote,
             "style": style,
             "platform": platform,
+            "daily_limit": 2,
             "posting_history": []
         }
     )
@@ -241,6 +234,7 @@ def interactive_mode():
 
 def main():
     """Main entry point"""
+    load_dotenv()  # read .env (PG_*, API keys) if present
     args = parse_arguments()
     
     # Setup logging
@@ -260,7 +254,7 @@ def main():
             # Interactive mode
             command = interactive_mode()
         
-        logger.info(f"Executing command", extra={
+        logger.info("Executing command", extra={
             'run_id': command.run_id,
             'intent': command.intent,
             'platform': command.context.get('platform')
@@ -271,7 +265,8 @@ def main():
         result: PipelineResult = orchestrator.run(
             initial_data=command.context,
             approval_required=command.constraints.get('approval_required', True),
-            dry_run=command.constraints.get('dry_run', False)
+            dry_run=command.constraints.get('dry_run', False),
+            run_id=command.run_id
         )
         
         # Display result

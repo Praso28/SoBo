@@ -2,7 +2,7 @@
 CreatorAgent - Dynamic Content Generation with LLM Integration
 
 This agent generates platform-optimized content using:
-- LLM-based script generation (OpenAI/Gemini/local)
+- LLM-based script generation (OpenAI or Anthropic, optional)
 - Content templates and variation testing
 - Platform-specific formatting
 
@@ -30,6 +30,11 @@ except ImportError:
     ANTHROPIC_AVAILABLE = False
 
 
+# Default models; override with OPENAI_MODEL / ANTHROPIC_MODEL
+DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+
+
 class CreatorAgent(Agent):
     """
     Content creator agent with LLM integration
@@ -38,7 +43,6 @@ class CreatorAgent(Agent):
     1. Template-based (default, no API key needed)
     2. OpenAI GPT (requires OPENAI_API_KEY)
     3. Anthropic Claude (requires ANTHROPIC_API_KEY)
-    4. Google Gemini (future)
     """
     
     def __init__(self, llm_provider: Optional[str] = None):
@@ -57,21 +61,23 @@ class CreatorAgent(Agent):
         
         self.llm_provider = llm_provider
         
-        # Initialize LLM clients
-        if self.llm_provider == 'openai' and OPENAI_AVAILABLE:
-            openai.api_key = os.getenv('OPENAI_API_KEY')
-            if not openai.api_key:
-                logger.warning("OPENAI_API_KEY not found, falling back to template mode")
+        # Initialize LLM clients (fall back to templates when unavailable)
+        self.openai_client = None
+        self.anthropic_client = None
+        if self.llm_provider == 'openai':
+            if OPENAI_AVAILABLE and os.getenv('OPENAI_API_KEY'):
+                self.openai_client = openai.OpenAI()
+            else:
+                logger.warning("OpenAI SDK or OPENAI_API_KEY missing, falling back to template mode")
                 self.llm_provider = 'template'
-        
-        elif self.llm_provider == 'anthropic' and ANTHROPIC_AVAILABLE:
-            self.anthropic_client = anthropic.Anthropic(
-                api_key=os.getenv('ANTHROPIC_API_KEY')
-            )
-            if not os.getenv('ANTHROPIC_API_KEY'):
-                logger.warning("ANTHROPIC_API_KEY not found, falling back to template mode")
+
+        elif self.llm_provider == 'anthropic':
+            if ANTHROPIC_AVAILABLE and os.getenv('ANTHROPIC_API_KEY'):
+                self.anthropic_client = anthropic.Anthropic()
+            else:
+                logger.warning("Anthropic SDK or ANTHROPIC_API_KEY missing, falling back to template mode")
                 self.llm_provider = 'template'
-        
+
         logger.info(f"CreatorAgent initialized with {self.llm_provider} provider")
     
     def _auto_detect_provider(self) -> str:
@@ -111,7 +117,7 @@ class CreatorAgent(Agent):
             logger.warning(f"Unknown style {style}, defaulting to minimal")
             visual_style = VisualStyle.MINIMAL
         
-        logger.info(f"CreatorAgent generating content", extra={
+        logger.info("CreatorAgent generating content", extra={
             'run_id': context.run_id,
             'provider': self.llm_provider,
             'platform': platform.value
@@ -175,8 +181,8 @@ class CreatorAgent(Agent):
         try:
             prompt = self._build_prompt(quote, style, platform)
             
-            response = openai.ChatCompletion.create(
-                model="gpt-4",  # or gpt-3.5-turbo for cost savings
+            response = self.openai_client.chat.completions.create(
+                model=os.getenv("OPENAI_MODEL", DEFAULT_OPENAI_MODEL),
                 messages=[
                     {"role": "system", "content": "You are a creative content writer for social media."},
                     {"role": "user", "content": prompt}
@@ -200,7 +206,7 @@ class CreatorAgent(Agent):
             prompt = self._build_prompt(quote, style, platform)
             
             response = self.anthropic_client.messages.create(
-                model="claude-3-5-sonnet-20241022",
+                model=os.getenv("ANTHROPIC_MODEL", DEFAULT_ANTHROPIC_MODEL),
                 max_tokens=500,
                 messages=[
                     {"role": "user", "content": prompt}

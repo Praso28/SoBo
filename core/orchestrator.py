@@ -1,8 +1,7 @@
 """
 Orchestrator - Coordinates multi-agent workflow with approval gates
 
-This is the modern replacement for agents/pipeline.py
-Uses class-based agents and integrates approval layer properly.
+Uses class-based agents and integrates the approval layer.
 
 Architecture: Command → Agent (Plan/Create) → Approval → Agent (Publish) → Executor
 """
@@ -16,7 +15,7 @@ from agents.renderer import RendererAgent
 from agents.publisher import PublisherAgent
 from agents.observer import ObserverAgent
 from logger import logger
-from datetime import datetime
+from typing import Optional
 
 
 class Orchestrator:
@@ -39,7 +38,8 @@ class Orchestrator:
         self.publisher = PublisherAgent()
         self.observer = ObserverAgent()
     
-    def run(self, initial_data: dict, approval_required: bool = True, dry_run: bool = False) -> PipelineResult:
+    def run(self, initial_data: dict, approval_required: bool = True, dry_run: bool = False,
+            run_id: Optional[str] = None) -> PipelineResult:
         """
         Execute full agent pipeline
         
@@ -47,12 +47,13 @@ class Orchestrator:
             initial_data: Initial context data (quote, platform, etc.)
             approval_required: Whether to gate execution on approval
             dry_run: If True, simulate without side effects (stops before executor)
+            run_id: Optional caller-supplied run ID (auto-generated if omitted)
         
         Returns:
             PipelineResult: Typed pipeline result with full audit trail
         """
         # Create run context
-        ctx = RunContext()
+        ctx = RunContext(run_id=run_id) if run_id else RunContext()
         ctx.data.update(initial_data)
         ctx.data['dry_run'] = dry_run
         

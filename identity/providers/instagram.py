@@ -23,7 +23,7 @@ Token Scopes Required:
 import os
 import json
 from pathlib import Path
-from typing import Optional, Dict
+from typing import Dict
 from logger import logger
 
 
@@ -245,7 +245,7 @@ class InstagramIdentityProvider:
         with open(self.token_path, 'w') as f:
             json.dump(creds, f, indent=2)
         
-        print(f"\nAuthentication successful!")
+        print("\nAuthentication successful!")
         print(f"Credentials saved to: {self.token_path}")
         print(f"Instagram Account ID: {ig_account_id}\n")
         
