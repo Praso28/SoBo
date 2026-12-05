@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/Praso28/SoBo/actions/workflows/ci.yml/badge.svg)](https://github.com/Praso28/SoBo/actions/workflows/ci.yml)
 
+**Live demo: [praso28.github.io/SoBo](https://praso28.github.io/SoBo/)**, one real run with the rendered video and its result.
+
 An agentic pipeline that turns a quote into a short vertical video and publishes it to YouTube, Instagram or LinkedIn, with a human approval gate before anything goes out.
 
 ```
