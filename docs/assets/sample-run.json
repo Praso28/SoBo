@@ -1,0 +1,100 @@
+{
+  "run_id": "render-demo",
+  "status": "no_identity",
+  "timestamp": "2026-12-04T12:25:11.830434",
+  "plan": {
+    "should_post": true,
+    "content_type": "quote_video",
+    "platform": "youtube",
+    "reason": null,
+    "constraints": {
+      "daily_limit": 2,
+      "posted_today": 0
+    },
+    "metadata": {}
+  },
+  "content": {
+    "title": "Abraham Lincoln: Discipline is choosing between what...",
+    "text": "\"Discipline is choosing between what you want now and what you want most.\"\n\n- Abraham Lincoln\n\n#shorts #motivation #wisdom",
+    "platform": "youtube",
+    "content_type": "quote_video",
+    "video_path": "output_videos/render-demo.mp4",
+    "image_path": null,
+    "duration": 15.0,
+    "quote": "Discipline is choosing between what you want now and what you want most.",
+    "author": "Abraham Lincoln",
+    "visual_style": "bold",
+    "tags": [
+      "motivation",
+      "wisdom",
+      "quotes",
+      "shorts"
+    ],
+    "metadata": {
+      "generated_by": "template",
+      "script": "\"Discipline is choosing between what you want now and what you want most.\"\n\n- Abraham Lincoln\n\n#shorts #motivation #wisdom"
+    }
+  },
+  "render_result": {
+    "video_path": "output_videos/render-demo.mp4",
+    "duration": 15.0,
+    "resolution": [
+      1080,
+      1920
+    ],
+    "file_size_mb": 1.7527103424072266,
+    "has_audio": true,
+    "average_brightness": 53.789224697788065,
+    "render_time_seconds": 44.76266527175903,
+    "background_video_used": "bg_videos/bg1.mp4",
+    "metadata": {
+      "rendering_engine": "modular_pipeline",
+      "encoding_backend": "moviepy",
+      "validation": {
+        "file_size_mb": 1.75,
+        "duration": 15.0,
+        "resolution": [
+          1080,
+          1920
+        ],
+        "has_audio": true,
+        "audio_max_amplitude": 0.095855712890625,
+        "black_frames": 0,
+        "total_frames": 360,
+        "black_frame_ratio": 0.0,
+        "fps": 24.0
+      },
+      "run_id": "render-demo"
+    }
+  },
+  "publish_result": {
+    "status": "no_identity",
+    "platform": "youtube",
+    "run_id": "render-demo",
+    "post_id": null,
+    "post_url": null,
+    "error": "No credentials configured for youtube. Run authentication first.",
+    "error_type": "missing_credentials",
+    "execution_time_seconds": 0.0,
+    "metadata": {}
+  },
+  "observation": {
+    "run_id": "render-demo",
+    "platform": "youtube",
+    "timestamp": "2026-12-04 12:25:56.593729",
+    "publish_status": "no_identity",
+    "total_time_seconds": 0.0,
+    "views": null,
+    "likes": null,
+    "comments": null,
+    "shares": null,
+    "metadata": {
+      "success": false
+    }
+  },
+  "failed_stage": null,
+  "error": null,
+  "dry_run": false,
+  "autonomy_level": 1,
+  "metadata": {}
+}
