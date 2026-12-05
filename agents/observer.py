@@ -61,7 +61,7 @@ class ObserverAgent(Agent):
             }
         )
         
-        logger.info(f"ObserverAgent recorded execution", extra={
+        logger.info("ObserverAgent recorded execution", extra={
             'run_id': context.run_id,
             'success': observation.metadata["success"],
             'platform': platform.value

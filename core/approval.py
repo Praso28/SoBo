@@ -12,8 +12,7 @@ Architecture Position: Layer 3 (Command → Agent → **Approval** → Executor)
 """
 
 import json
-import psycopg2
-from psycopg2 import pool
+import psycopg2.pool
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, asdict
@@ -22,7 +21,7 @@ import os
 from logger import logger
 
 # Import typed schemas
-from core.schemas import Plan, Content, PublishResult
+from core.schemas import Plan, Content
 
 
 class ApprovalStatus(Enum):
@@ -119,7 +118,7 @@ class ApprovalStorage:
         schema_sql = """
         CREATE TABLE IF NOT EXISTS approvals (
             id SERIAL PRIMARY KEY,
-            run_id VARCHAR(8) NOT NULL,
+            run_id VARCHAR(64) NOT NULL,
             content_type VARCHAR(50) NOT NULL,
             content_preview TEXT NOT NULL,
             full_content JSONB NOT NULL,
@@ -537,44 +536,6 @@ def _request_approval_typed(
     
     else:
         raise ValueError(f"Invalid approval mode: {mode}")
-
-
-def require_approval(
-    content: Dict[str, Any],
-    content_type: str,
-    run_id: str,
-    mode: str = 'interactive',
-    timeout_minutes: int = 60
-) -> bool:
-    """
-    LEGACY approval function - supports dict-based calls
-    
-    DEPRECATED: Use request_approval_plan() or request_approval_content() instead
-    
-    This function exists for backward compatibility with orchestrator.
-    It will be removed in Phase 5 when orchestrator is fully typed.
-    
-    Args:
-        content: Full content dict from agent (plan/content/publish data)
-        content_type: Type of content ('plan', 'content', 'publish')
-        run_id: Unique run identifier for audit trail
-        mode: 'interactive' (CLI prompt) or 'api' (external approval needed)
-        timeout_minutes: How long approval is valid before expiring
-    
-    Returns:
-        bool: True if approved, False if rejected/expir
-        """.strip()
-    
-    if content_type == 'publish':
-        return f"""
-PUBLISH PREVIEW
-Platform: {content.get('platform', 'unknown')}
-Title: {content.get('title', 'Untitled')}
-Visibility: {content.get('privacy', 'public')}
-Scheduled: {content.get('publish_time', 'immediate')}
-        """.strip()
-    
-    return json.dumps(content, indent=2)[:300]
 
 
 def require_approval(

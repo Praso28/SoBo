@@ -65,7 +65,7 @@ def initialize_schema(host, port, user, password, dbname='content_system'):
         schema_sql = """
         CREATE TABLE IF NOT EXISTS approvals (
             id SERIAL PRIMARY KEY,
-            run_id VARCHAR(8) NOT NULL,
+            run_id VARCHAR(64) NOT NULL,
             content_type VARCHAR(50) NOT NULL,
             content_preview TEXT NOT NULL,
             full_content JSONB NOT NULL,
@@ -134,7 +134,7 @@ def main():
     print(f"   export PG_PORT={args.port}")
     print(f"   export PG_DATABASE={args.dbname}")
     print(f"   export PG_USER={args.user}")
-    print(f"   export PG_PASSWORD=<your_password>")
+    print("   export PG_PASSWORD=<your_password>")
     print()
     print("Or create a .env file with these values")
 

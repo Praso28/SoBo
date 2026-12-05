@@ -11,9 +11,9 @@ Responsibilities:
 """
 
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Optional
 from PIL import Image, ImageDraw, ImageFont, ImageStat
-from moviepy import VideoFileClip, ImageClip, CompositeVideoClip, AudioFileClip
+from moviepy import VideoFileClip, ImageClip, CompositeVideoClip, AudioFileClip, vfx, afx
 from textwrap import wrap
 import warnings
 from logger import logger
@@ -189,8 +189,12 @@ class VideoCompositor:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", UserWarning)
                 
-                # Load and trim background video
-                with VideoFileClip(str(bg_video_path)).subclipped(0, duration) as video:
+                # Load background video; loop short clips to fill the target duration
+                with VideoFileClip(str(bg_video_path)) as source:
+                    if source.duration < duration:
+                        video = source.with_effects([vfx.Loop(duration=duration)])
+                    else:
+                        video = source.subclipped(0, duration)
                     # Resize to target resolution (vertical format)
                     video = video.resized(resolution)
                     
@@ -208,7 +212,11 @@ class VideoCompositor:
                     
                     # Add audio if available
                     if self.audio_path and self.audio_path.exists():
-                        audio = AudioFileClip(str(self.audio_path)).subclipped(0, video.duration)
+                        audio = AudioFileClip(str(self.audio_path))
+                        if audio.duration < video.duration:
+                            audio = audio.with_effects([afx.AudioLoop(duration=video.duration)])
+                        else:
+                            audio = audio.subclipped(0, video.duration)
                         final_video = final_video.with_audio(audio)
                     else:
                         logger.warning("Audio file not available, rendering without audio")

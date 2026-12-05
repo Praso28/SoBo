@@ -10,7 +10,6 @@ Tests for:
 
 import pytest
 from executors.factory import ExecutorFactory, EXECUTOR_REGISTRY
-from identity.manager import IdentityManager
 
 
 class TestExecutorFactory:
