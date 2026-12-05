@@ -14,6 +14,7 @@ import requests
 import time
 from pathlib import Path
 from logger import logger
+from utils.media_hosting import get_media_host
 
 
 class InstagramExecutor:
@@ -148,7 +149,7 @@ class InstagramExecutor:
         # Create container
         endpoint = f"{self.api_base}/{self.account_id}/media"
         
-        logger.info(f"Creating Instagram container", extra={'job_id': job_id})
+        logger.info("Creating Instagram container", extra={'job_id': job_id})
         response = requests.post(endpoint, params=params)
         response.raise_for_status()
         

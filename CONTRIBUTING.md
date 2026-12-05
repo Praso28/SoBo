@@ -6,7 +6,7 @@ Thank you for your interest in contributing to the Multi-Platform Content Publis
 
 ### Prerequisites
 
-- Python 3.9 or higher
+- Python 3.10 or higher
 - PostgreSQL 12 or higher
 - Git
 - Basic understanding of agentic architectures

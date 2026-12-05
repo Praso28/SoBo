@@ -37,7 +37,6 @@ class PublisherAgent(Agent):
             PublishResult: Typed execution result
         """
         content: Content = context.data.get("content")
-        platform_str = context.data.get("platform", "youtube")
         dry_run = context.data.get("dry_run", False)
         
         if not content:

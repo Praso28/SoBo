@@ -1,237 +1,80 @@
-# Multi-Platform Content Publishing System
+# SoBo
 
-A **production-grade agentic system** for creating and publishing social media content with typed contracts, approval gates, and video rendering capabilities.
+[![CI](https://github.com/Praso28/SoBo/actions/workflows/ci.yml/badge.svg)](https://github.com/Praso28/SoBo/actions/workflows/ci.yml)
 
-**Status:** ✅ Phase 1 Complete - Typed Contracts | 🔄 Phase 2 Next - Renderer Modularization
+An agentic pipeline that turns a quote into a short vertical video and publishes it to YouTube, Instagram or LinkedIn, with a human approval gate before anything goes out.
 
-## Quick Start
+```
+CLI → PlannerAgent → CreatorAgent → [approval] → RendererAgent → PublisherAgent → Executor → ObserverAgent
+       Plan           Content                    RenderResult     PublishResult              Observation
+```
+
+Every stage returns a typed dataclass from `core/schemas.py`, and the `Orchestrator` collects them into one `PipelineResult` audit record.
+
+## What it does
+
+- **Plans** whether to post (daily limit) and what type of content.
+- **Creates** the post text from a quote file. Uses Anthropic or OpenAI when an API key is set, otherwise a deterministic template.
+- **Renders** a 1080×1920 H.264 video with MoviePy: picks a background clip, places the text by brightness, adds audio.
+- **Asks for approval** in the terminal, and logs every decision to PostgreSQL.
+- **Publishes** through a platform executor. YouTube uses the Data API v3 resumable upload. Instagram (Graph API reels, via S3 or Cloudinary media hosting) and LinkedIn (UGC posts) executors are implemented; their tests need real credentials and are skipped in CI.
+- **Dry-run mode** runs every stage except rendering and the platform call, so you can see the full result without credentials.
+
+## Quick start (no credentials needed)
 
 ```bash
-# Dry-run (safe testing)
-python main.py --dry-run --quote-file quotes/1.txt --no-approval
-
-# Manual mode with approval
-python main.py --ask-approval
-
-# Platform-specific
-python main.py --platform youtube --quote-file quotes/2.txt
-```
-
-## Architecture
-
-### Typed Agentic Pipeline
-
-```
-Command → Plan → Create → Render → Approve → Publish → Observe
-```
-
-**Full flow with typed contracts:**
-```
-CLI → PlannerAgent → CreatorAgent → RendererAgent → Approval → PublisherAgent → Executor → ObserverAgent
-     [Plan]         [Content]      [RenderResult]            [PublishResult]            [Observation]
-```
-
-### 6-Layer Design
-
-```
-Layer 0: Type System      -> core/schemas.py (dataclasses, enums)
-Layer 1: Context/Command  -> Run context, intent layer
-Layer 2: Agents           -> Intelligence (Plan, Create, Render, Publish, Observe)
-Layer 3: Orchestrator     -> Pipeline coordination with approval gates
-Layer 4: Executors        -> Platform APIs (YouTube, Instagram, LinkedIn)
-Layer 5: Identity         -> Credential management
-```
-
-**Design Principles:**
-- **Typed contracts** between all agents (no dict chaos)
-- Agents propose actions but never execute side effects
-- Executors perform side effects but never decide
-- Approval gates enforce human oversight
-- Immutable where possible (frozen dataclasses)
-- Full audit trail in PipelineResult
-
-## Key Features
-
-**Type-Safe Architecture:** All agent communication uses dataclasses with validation  
-**YouTube Publishing:** Working executor with OAuth2  
-**Video Rendering:** MoviePy-based pipeline (text → video)  
-**Approval Gates:** Human-in-the-loop at every stage  
-**Dry-Run Mode:** Test without side effects  
-**Run Tracking:** Unique run_id for every execution  
-**Instagram/LinkedIn:** Executors scaffolded, ready for implementation  
-**Memory Layer:** Planned (Phase 3) - persistent learning  
-**Analytics:** Planned (Phase 7) - performance tracking
-
-## Installation
-
-### Prerequisites
-
-- Python 3.9+
-- MoviePy (for video rendering)
-- Platform credentials (YouTube OAuth2)
-
-### Setup
-
-```bash
-# Install dependencies
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Configure credentials
-python auth.py  # YouTube OAuth2 flow
+printf 'Discipline is choosing between what you want now and what you want most.\nAbraham Lincoln\n' > quote.txt
+python main.py --dry-run --no-approval --quote-file quote.txt --output-json result.json
 ```
 
-## Usage
+The run prints the full `PipelineResult` and exits with status `simulated`.
 
-### Basic Commands
+## Real runs
+
+1. **PostgreSQL** for the approval log: copy `.env.example` to `.env`, fill in `PG_*`, then run `python db_setup.py`.
+2. **Assets** in the working directory: `bg_videos/*.mp4` (background clips), `font.ttf`, and `audio.mp3`.
+3. **Platform credentials**
+   - YouTube: create an OAuth client in Google Cloud with the YouTube Data API v3 enabled, save it as `credentials.json`, then run `python auth.py`.
+   - Instagram: set `INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET`, run `python -m identity.providers.instagram`, and set `S3_BUCKET_NAME` or `CLOUDINARY_URL` for media hosting.
+   - LinkedIn: set `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET`, then run `python -m identity.providers.linkedin_provider`.
+4. Run with approval gates (the default):
 
 ```bash
-# Interactive mode with full approval gates
-python main.py
-
-# Auto-plan with approval for specific platform
-python main.py --auto-plan --platform youtube --quote-file "quotes/1.txt"
-
-# Dry run (simulation mode, no external API calls)
-python main.py --dry-run --quote-file "quotes/1.txt"
-
-# Bypass approval (use with caution)
-python main.py --no-approval --platform youtube --quote-file "quotes/1.txt"
+python main.py --platform youtube --quote-file quote.txt --style bold
 ```
 
-### Platform-Specific Usage
+Options: `--platform {youtube,instagram,linkedin}`, `--style {minimal,bold,elegant,dynamic}`, `--daily-limit N`, `--run-id ID`, `--dry-run`, `--no-approval`, `--output-json FILE`, `-v`. Run `python main.py` with no options for interactive mode.
+
+Optional LLM settings: `ANTHROPIC_API_KEY` (+ `ANTHROPIC_MODEL`) or `OPENAI_API_KEY` (+ `OPENAI_MODEL`). Without either, the template generator is used.
+
+## Project layout
+
+```
+main.py        CLI entry point
+core/          schemas (typed contracts), orchestrator, approval gate + Postgres store
+agents/        planner, creator, renderer (selector / compositor / encoder / validator), publisher, observer
+executors/     YouTube, Instagram, LinkedIn API clients + factory
+identity/      OAuth providers and credential lookup
+utils/         media hosting (S3, Cloudinary, local)
+tests/         unit, CLI smoke and Postgres integration tests
+```
+
+Design rules: agents decide but never cause side effects; executors cause side effects but never decide; nothing publishes without passing the approval gate unless `--no-approval` is given.
+
+## Development
 
 ```bash
-# YouTube video upload
-python main.py --platform youtube --quote-file "quotes/1.txt"
-
-# Instagram post
-python main.py --platform instagram --quote-file "quotes/2.txt"
-
-# LinkedIn post
-python main.py --platform linkedin --quote-file "quotes/3.txt"
+pip install -r requirements-dev.txt
+ruff check .
+pytest                                   # Postgres tests skip unless PG_HOST is set
+PG_HOST=localhost PG_PASSWORD=... pytest # include them
 ```
 
-## Features
-
-### Video Rendering
-- Automatic background video selection
-- Text overlay with brightness-based positioning
-- Audio integration
-- H.264 MP4 output (1080x1920)
-
-### Multi-Platform Support
-- **YouTube**: Full video upload with metadata
-- **Instagram**: Reel posting via Graph API with media hosting
-- **LinkedIn**: UGC Post API with video processing
-
-### Approval System
-- PostgreSQL-backed audit trail
-- Interactive approval prompts
-- Complete content preview before execution
-- Permanent decision logging with timestamps
-
-### Content Generation
-- Quote-based content from text files
-- LLM integration (OpenAI GPT-4, Anthropic Claude)
-- Template-based fallback (no API key required)
-
-## Project Structure
-
-```
-agents/         Agent implementations (planner, creator, renderer, publisher, observer)
-core/           Orchestrator, approval system, command handler
-executors/      Platform API integrations
-identity/       OAuth2 providers and credential management
-utils/          Media hosting, logging utilities
-tests/          Test suite
-legacy/         Original monolithic implementation
-```
-
-## Configuration
-
-### Environment Variables
-
-```bash
-# Database
-PG_HOST=localhost
-PG_PORT=5432
-PG_DATABASE=content_system
-PG_USER=postgres
-PG_PASSWORD=your_password
-
-# YouTube (Google OAuth2)
-# Credentials handled via credentials.json
-
-# Instagram (Facebook Graph API)
-INSTAGRAM_APP_ID=your_app_id
-INSTAGRAM_APP_SECRET=your_app_secret
-
-# LinkedIn API v2
-LINKEDIN_CLIENT_ID=your_client_id
-LINKEDIN_CLIENT_SECRET=your_client_secret
-
-# Media Hosting (for Instagram)
-S3_BUCKET_NAME=your_bucket  # AWS S3
-# OR
-CLOUDINARY_URL=cloudinary://api_key:api_secret@cloud_name  # Cloudinary
-```
-
-### Database Setup
-
-The system requires PostgreSQL with the following schema:
-
-```sql
-CREATE TABLE approvals (
-    id SERIAL PRIMARY KEY,
-    run_id VARCHAR(255) NOT NULL,
-    stage VARCHAR(50) NOT NULL,
-    content JSONB NOT NULL,
-    decision VARCHAR(20) NOT NULL,
-    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-```
-
-Run `python db_setup.py` to initialize automatically.
-
-## Testing
-
-```bash
-# Run all tests
-pytest
-
-# Run specific test file
-pytest tests/test_agents.py
-
-# Run with coverage
-pytest --cov=agents --cov=core --cov=executors
-```
-
-## Authentication
-
-### YouTube
-1. Create project in Google Cloud Console
-2. Enable YouTube Data API v3
-3. Download `credentials.json` to project root
-4. Run authentication: system will prompt for OAuth flow
-
-### Instagram
-1. Create app at developers.facebook.com
-2. Add Instagram Graph API product
-3. Configure redirect URI
-4. Set environment variables
-5. Run: `python -m identity.providers.instagram`
-
-### LinkedIn
-1. Create app at linkedin.com/developers/apps
-2. Add 'Share on LinkedIn' product
-3. Configure redirect URI
-4. Set environment variables
-5. Run: `python -m identity.providers.linkedin_provider`
+CI runs lint plus the test suite on Python 3.10–3.12 against a PostgreSQL 16 service.
 
 ## License
 
-See LICENSE file for details.
-
-## Contributing
-
-See CONTRIBUTING.md for contribution guidelines.
+Apache 2.0. See [LICENSE](LICENSE). Contribution notes are in [CONTRIBUTING.md](CONTRIBUTING.md).
